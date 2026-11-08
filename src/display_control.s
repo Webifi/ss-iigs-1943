@@ -34,7 +34,7 @@ MON_RGB_BACK = 4
 H_BACK = 6                   ; MP_HORIZONTAL: 0 the clock, 1-5 the fields
 V_BACK = 5                   ; MP_VERTICAL: 0-4 the fields
 EDIT_APPLY = 4               ; MP_EDIT: 0-3 the steps (display_steps)
-EDIT_CANCEL = 5              ; also the cancel of the clock choices (0-4)
+EDIT_CANCEL = 5              ; (the clock choices: CANCEL is DISPLAY_CLOCKS)
 EDIT_CHOICES = 6
 EDIT_MAX = VTOTAL_END-1      ; MP_EDIT: the greatest value
 ; The limits of a record (display_validate), from the CRTC registers.
@@ -51,7 +51,8 @@ VSYNC_WIDTH_END = 16         ; and 4 bits (sync)
 VGA_LINES = 512              ; the lines of the picture: blanking starts after them
 RGB_LINES = 256
 POLARITIES = 4               ; DR_POLARITY: bit 0 H negative, bit 1 V negative
-RGB_POLARITY = 3             ; the RGB TTL sync: both negative, fixed
+RGB_POLARITY = 1             ; the RGB: HSync negative, VSync positive, fixed; U12
+                             ; makes the composite sync from that pair only
 ; The CRTC register bits that display_apply writes.
 HTOTAL_BIAS = 5              ; CRTC 0: the total - 5
 VTOTAL_BIAS = 2              ; CRTC 6: the total - 2
@@ -431,7 +432,7 @@ display_begin_edit:
   cmp #MP_HORIZONTAL
   bne :+
   lda a:.loword(display_h_items),x
-  bra :++
+  bra :+++
 :
   cmp #MP_VERTICAL
   bne :+
@@ -500,9 +501,11 @@ display_edit_key:
 @done:
   jmp .loword(display_key_done)
 @down:
-  lda f:DACTION
-  cmp #EDIT_CHOICES-1
+  jsr .loword(display_choices)
+  dec
+  cmp f:DACTION
   beq @done
+  lda f:DACTION
   inc
   sta f:DACTION
   bra @done
@@ -534,7 +537,7 @@ display_edit_key:
   bra @done
 @clock_choice:
   lda f:DACTION
-  cmp #EDIT_CANCEL
+  cmp #DISPLAY_CLOCKS
   beq @cancel
   asl
   tax
@@ -552,7 +555,7 @@ display_edit_key:
   sta f:DPAGE
   lda #0
   sta f:DACTION
-  bra @done
+  jmp .loword(display_key_done)
 @apply:
   jsr .loword(display_record_offset)
   txa
@@ -867,21 +870,14 @@ display_draw:
   adc #MENU_COLUMNS+2
   tax
   jsr .loword(display_put)
-  lda a:.loword(display_monitor)
-  beq :+
-  jsr .loword(display_get_preset)
-  cmp #1                        ; the RGB preset "NEAR ARCADE"
-  bne :+
-  ldy #.loword(d_tight)
-  ldx #19*MENU_COLUMNS          ; row 19
-  jsr .loword(display_put)
-:
   jmp .loword(@next)
 @advanced:
   cmp #MP_HORIZONTAL
   beq @hvalue
   cmp #MP_VERTICAL
-  bne @next
+  beq :+
+  jmp .loword(@next)
+:
   lda a:.loword(display_index)
   cmp #V_BACK
   bcs @next
@@ -932,6 +928,9 @@ display_draw:
   cmp #6
   beq @put_value
   ldy #.loword(d_c63s)
+  cmp #12
+  beq @put_value
+  ldy #.loword(d_c65s)
 @put_value:
   jsr .loword(display_put)
   bra @next
@@ -948,8 +947,20 @@ display_draw:
   plb
   rtl
 
+; display_choices: A = the choices of MP_EDIT: the clocks and CANCEL for the
+; clock, else EDIT_CHOICES. JSR; A16.
+display_choices:
+  lda a:.loword(display_field)
+  cmp #DR_CLOCK
+  bne :+
+  lda #DISPLAY_CLOCKS+1
+  rts
+:
+  lda #EDIT_CHOICES
+  rts
+
 ; display_draw_edit: MP_EDIT: the heading and the value (not for a choice),
-; INVALID TIMING after a bad APPLY, and the EDIT_CHOICES choices. JSL tail.
+; INVALID TIMING after a bad APPLY, and the choices (display_choices). JSL tail.
 display_draw_edit:
   ldy a:.loword(display_heading)
   ldx #0
@@ -1003,9 +1014,10 @@ display_draw_edit:
   a16
 :
   inc a:.loword(display_index)
-  lda a:.loword(display_index)
-  cmp #EDIT_CHOICES
-  bcc @row
+  jsr .loword(display_choices)
+  dec
+  cmp a:.loword(display_index)  ; carry set: a choice is left
+  bcs @row
   plb
   rtl
 
@@ -1327,34 +1339,36 @@ display_title_h: .asciiz "H TIMING (8 DOTS)"
 display_title_v: .asciiz "V TIMING (LINES)"
 display_invalid_text: .asciiz "INVALID TIMING"
 display_vga_names: .word .loword(d_arcade),.loword(d_near),.loword(d_standard),.loword(d_custom)
-display_rgb_names: .word .loword(d_safe),.loword(d_rgbnear),.loword(d_50),.loword(d_custom),.loword(d_nominal)
+display_rgb_names: .word .loword(d_rgbarcade),.loword(d_rgbretrace),.loword(d_50),.loword(d_custom),.loword(d_nominal)
 ; Preset names: at most 26 characters (the list and the row under PRESET).
-d_nominal: .asciiz "IIGS LINE RATE 56.36 HZ"
-d_rgbnear: .asciiz "NEAR ARCADE 59.59 HZ"
-d_tight: .asciiz "SHORT RETRACE: MAY NOT SYNC"  ; 27 characters, row 19
-d_safe: .asciiz "BALANCED 58.74 HZ"
-d_arcade: .asciiz "ARCADE 59.64 HZ"
+d_nominal: .asciiz "IIGS LINE RATE 56.44 HZ"
+d_rgbretrace: .asciiz "LONGER RETRACE 58.98 HZ"
+d_rgbarcade: .asciiz "ARCADE 59.62 HZ"
+d_arcade: .asciiz "ARCADE 59.63 HZ"
 d_near: .asciiz "800X600 SYNC, 59.65 HZ"
 d_standard: .asciiz "800X600 VESA, 60.32 HZ"
-d_50: .asciiz "50 HZ FALLBACK 49.92 HZ"
+d_50: .asciiz "50 HZ FALLBACK 50.08 HZ"
 d_custom: .asciiz "CUSTOM TIMING"
 display_monitor_items: .word .loword(d_preset),.loword(d_horizontal),.loword(d_vertical),.loword(d_sync),.loword(d_reset),.loword(d_back)
 display_monitor_items_rgb: .word .loword(d_preset),.loword(d_horizontal),.loword(d_vertical),.loword(d_reset),.loword(d_back)
 display_h_items: .word .loword(d_clock),.loword(d_total),.loword(d_blank_start),.loword(d_blank_end),.loword(d_sync_start),.loword(d_sync_end),.loword(d_back)
 display_v_items: .word .loword(d_total),.loword(d_blank_start),.loword(d_blank_end),.loword(d_sync_start),.loword(d_sync_end),.loword(d_back)
-display_clock_items: .word .loword(d_c25),.loword(d_c28),.loword(d_c36),.loword(d_c40),.loword(d_c63),.loword(d_cancel)
-display_clock_words: .word 0,1,5,6,12  ; the DR_CLOCK values (display_clock_select)
+display_clock_items: .word .loword(d_c25),.loword(d_c28),.loword(d_c36),.loword(d_c40),.loword(d_c63),.loword(d_c65),.loword(d_cancel)
+display_clock_words: .word 0,1,5,6,12,2  ; the DR_CLOCK values (display_clock_select)
+.assert *-display_clock_words = 2*DISPLAY_CLOCKS && display_clock_words-display_clock_items = 2*DISPLAY_CLOCKS+2, error
 display_sync_items: .word .loword(d_pp),.loword(d_np),.loword(d_pn),.loword(d_nn),.loword(d_cancel),.loword(d_cancel)
 d_c25s: .asciiz "25.175"
 d_c28s: .asciiz "28.322"
 d_c36s: .asciiz "36.000"
 d_c40s: .asciiz "40.000"
 d_c63s: .asciiz "63.000"
+d_c65s: .asciiz "65.000"
 d_c25: .asciiz "25.175 MHZ"
 d_c28: .asciiz "28.322 MHZ"
 d_c36: .asciiz "36.000 MHZ"
 d_c40: .asciiz "40.000 MHZ"
 d_c63: .asciiz "63.000 MHZ"
+d_c65: .asciiz "65.000 MHZ"
 d_pp: .asciiz "H+ V+"
 d_np: .asciiz "H- V+"
 d_pn: .asciiz "H+ V-"

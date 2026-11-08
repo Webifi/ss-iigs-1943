@@ -95,10 +95,12 @@ button to select.
   turns the sound of the attract mode on or off (default on).
 - **DISPLAY**: the refresh rate for your monitor. The game runs at the rate
   you pick.
-  - VGA: ARCADE 59.64 HZ (default, the arcade speed), 800X600 SYNC 59.65 HZ,
-    800X600 VESA 60.32 HZ, or CUSTOM TIMING. VGA SYNC sets the sync polarity.
-  - AppleColor RGB: BALANCED 58.74 HZ (default), NEAR ARCADE 59.59 HZ, 50 HZ
-    FALLBACK 49.92 HZ, CUSTOM TIMING, or IIGS LINE RATE 56.36 HZ.
+  - VGA: ARCADE 59.63 HZ (default, the arcade speed and shape), 800X600 SYNC
+    59.65 HZ, 800X600 VESA 60.32 HZ, or CUSTOM TIMING. VGA SYNC sets the sync
+    polarity.
+  - AppleColor RGB: ARCADE 59.62 HZ (default, the arcade speed), LONGER
+    RETRACE 58.98 HZ, 50 HZ FALLBACK 50.08 HZ, CUSTOM TIMING, or IIGS LINE
+    RATE 56.44 HZ.
   - HORIZONTAL and VERTICAL edit the timing by hand. RESTORE DEFAULT undoes
     those edits.
 - **DIP SWITCHES**: the arcade machine's settings. Return or the left and

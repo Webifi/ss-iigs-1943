@@ -9,8 +9,9 @@ ends are exclusive, even though the Oak end registers hold only low bits.
 from dataclasses import dataclass
 
 # Only clock-select values already accounted for by the card code. Entries 6
-# and E are the same 40 MHz source; offer it once, not a fictitious PLL.
-CLOCKS = ((0, 25_175_000), (1, 28_322_000), (5, 36_000_000), (6, 40_000_000), (12, 63_000_000))
+# and E are the same 40 MHz source, 2 and B the same 65 MHz source; offer each
+# once, not a fictitious PLL.
+CLOCKS = ((0, 25_175_000), (1, 28_322_000), (5, 36_000_000), (6, 40_000_000), (12, 63_000_000), (2, 65_000_000))
 
 
 @dataclass(frozen=True)
@@ -30,8 +31,8 @@ class Timing:
 
 
 # Factory defaults.
-DEFAULT_VGA = Timing(131, 78, 109, 85, 101, 640, 512, 640, 574, 578, 6, 3)
-DEFAULT_RGB = Timing(152, 78, 130, 98, 110, 280, 256, 280, 259, 263, 6, 3)
+DEFAULT_VGA = Timing(137, 78, 115, 88, 104, 612, 512, 612, 560, 564, 6, 3)
+DEFAULT_RGB = Timing(123, 68, 111, 84, 94, 277, 256, 277, 257, 261, 2, 1)
 
 
 class InvalidTiming(ValueError):
@@ -46,7 +47,7 @@ def validate(t, rgb):
     visible = 256 if rgb else 512
     need(t.clock in dict(CLOCKS), "clock is not a populated Oak clock select")
     need(0 <= t.polarity <= 3, "polarity")
-    need(not rgb or t.polarity == 3, "RGB uses composite negative TTL sync")
+    need(not rgb or t.polarity == 1, "RGB composite sync needs HSync negative, VSync positive")
     need(61 <= t.htotal <= 260, "horizontal total")
     need(
         56 <= t.hblank_start < min(t.hblank_end, 256) and t.hblank_end <= t.htotal,

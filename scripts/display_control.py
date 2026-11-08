@@ -10,7 +10,7 @@ from display_timing import Timing, validate
 
 
 def install(host, mode):
-    profiles = [mode_data(n, "unchained") for n in ("vga-224x256-roomy", "rgb-224x256-276")]
+    profiles = [mode_data(n, "unchained") for n in ("vga-224x256-roomy", "rgb-224x256-277")]
     records = [p["register_records"] for p in profiles]
     assert all(len(r) == len(records[0]) for r in records)
     assert all(
@@ -81,7 +81,7 @@ def install(host, mode):
         "vga-800-standard",
         "vga-arcade",
         "rgb-default",
-        "rgb-arcade",
+        "rgb-retrace",
         "rgb-50",
         "rgb-default",
         "rgb-nominal",
@@ -91,18 +91,27 @@ def install(host, mode):
         validate(t, q["rgb"])
         lines += ["  .word " + ",".join(map(str, astuple(t)))]
     lines += ["display_clock_select:", "  .byte " + ",".join(str(x[0]) for x in CLOCKS)]
+
+    def divisor(p):
+        """The selected clock over the dot clock: U12 halves the AppleColor
+        clock, and the profile's sequencer setting can halve it again."""
+        return (2 if p["rgb"] else 1) * (2 if p["divide"] else 1)
+
+    # The menu writes no sequencer register: every preset of a monitor runs
+    # with its profile's divider.
+    for q in presets:
+        assert q["sequencer_divide"] == profiles[q["rgb"]]["divide"], q["id"]
     # Q32 DOC ticks per horizontal-character/vertical-line pair. The menu
     # multiplies this by the validated totals; game updates only accumulate.
     lines += ["display_rate_coefficients:"]
-    for rgb in (False, True):
+    for p in profiles:
         for _, hz in CLOCKS:
-            value = round(Fraction(500000 * (2 if rgb else 1) * (1 << 32), 131 * hz))
+            value = round(Fraction(500000 * divisor(p) * (1 << 32), 131 * hz))
             lines += [f"  .dword {value}"]
 
     lines += ["display_thresholds:"]
     for p in profiles:
         clocks = dict(CLOCKS)
-        div = (2 if p["rgb"] else 1) * (1)
-        ticks = round(900000 * p["total"] * p["htotal"] * div / clocks[p["clock"]])
+        ticks = round(900000 * p["total"] * p["htotal"] * divisor(p) / clocks[p["clock"]])
         lines += [f"  .word {65535 if p['rgb'] else 65535 - ticks},{65535 - ticks // 2}"]
     (host.out / "display-control.inc").write_text("\n".join(lines) + "\n")

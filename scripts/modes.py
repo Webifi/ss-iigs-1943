@@ -57,12 +57,19 @@ def apply_table(records, alternate=None, prefix="mode"):
 
 
 MODES = {
+    # The totals give the 3:4 picture its shape on the monitors (GS2
+    # ss_monitor.hpp): a multisync VGA shows 656/800 of the line and 496/525
+    # of the frame; the AppleColor RGB shows 45.70 us of the line. Both run
+    # near the arcade's 59.64 Hz. The AppleColor RGB holds only the line rates
+    # of the firmware's own records (15.58-16.54 kHz), so 256 lines and
+    # retrace at that rate need about 16.5 kHz; 65 MHz divided in the
+    # sequencer and again in U12 (16.25 MHz dots) comes nearest to 3:4 there.
     "vga-224x256-roomy": dict(
         width=224,
         height=256,
         visible=512,
-        total=640,
-        htotal=1048,
+        total=612,
+        htotal=1096,
         clock=6,
         rgb=False,
         divide=False,
@@ -70,19 +77,22 @@ MODES = {
         interlace=False,
         monitor_width=400,
     ),
-    "rgb-224x256-276": dict(
+    "rgb-224x256-277": dict(
         width=224,
         height=256,
         visible=256,
-        total=280,
-        htotal=1216,
-        clock=6,
+        total=277,
+        htotal=984,
+        clock=2,
         rgb=True,
-        divide=False,
+        divide=True,
         double=False,
         interlace=False,
-        monitor_width=400,
-        vfront=3,
+        monitor_width=320,
+        hsync_chars=10,
+        # Sync one line after the picture: 16 lines of retrace after it, as
+        # long as in the IIgs signal (15 lines of 63.7 us, Apple A2M6014).
+        vfront=1,
         vsync_lines=4,
     ),
     "vga-224x256": dict(
@@ -184,8 +194,12 @@ def mode_data(mode, layout="packed", display_width=None):
     he = hs + sync_chars
     c.write(0xA9 if m["rgb"] else 0xA8, 0)  # the card pixel clock: RGB or VGA
     c.indexed(0x3C4, 0, 1)
-    c.indexed(0x3C4, 1, 1)
-    c.write(0x3C2, 0xE3 | ((m["clock"] & 3) << 2))
+    c.indexed(0x3C4, 1, 9 if m["divide"] else 1)  # bit 3: the dot clock / 2
+    # MISC bits 6-7: HSync and VSync negative. U12 makes the AppleColor
+    # composite sync from HSync negative and VSync positive, the pair of every
+    # firmware RGB mode ($63/$67); the other pairs break it.
+    sync_bits = 0x40 if m["rgb"] else 0xC0
+    c.write(0x3C2, sync_bits | 0x23 | ((m["clock"] & 3) << 2))
     # Bt481A Command A: four mask reads, then the command write. Explicit
     # indexed mode does not inherit the firmware's selected pixel format.
     c.read(0x3C7)
@@ -270,8 +284,8 @@ def mode_data(mode, layout="packed", display_width=None):
         vertical_front_porch=vs - vb,
         vertical_sync=sync_lines,
         vertical_back_porch=m["total"] - m.get("vborder", 0) - vs - sync_lines,
-        hsync_negative=not m.get("positive", False),
-        vsync_negative=not m.get("positive", False),
+        hsync_negative=True,
+        vsync_negative=not m["rgb"],
         register_records=c.records,
         register_format="operation, port low, port high, value; FF terminates",
     )
@@ -284,7 +298,7 @@ def program(mode, layout="packed", display_width=None, auto_monitor=False, name=
         # only its differing data bytes before the ordinary table runs.
         mode = "vga-224x256-roomy"
     data = mode_data(mode, layout, display_width)
-    rgb = mode_data("rgb-224x256-276", layout, display_width) if auto_monitor else None
+    rgb = mode_data("rgb-224x256-277", layout, display_width) if auto_monitor else None
     apply_table(data["register_records"], rgb["register_records"] if rgb else None, name)
     data["register_table_label"] = f"{name}_data"
     if rgb:

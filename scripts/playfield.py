@@ -23,11 +23,13 @@ def sea_pixel(a, world_x, world_y):
     return a.colors[2][((attr >> 2) & 15) * 16 + a.gfx[2][code % len(a.gfx[2])][y * 32 + x]]
 
 
-PIXEL_CLOCKS = {0: 25175000, 1: 28322000, 5: 36000000, 6: 40000000, 12: 63000000, 14: 40000000}
+PIXEL_CLOCKS = {0: 25175000, 1: 28322000, 2: 65000000, 5: 36000000, 6: 40000000, 11: 65000000, 12: 63000000, 14: 40000000}
 
 
-def raster_ticks(mode, divider=1):
-    """PRT0 counts of one picture: the timer runs at 900 kHz (18 MHz / 20)."""
+def raster_ticks(mode):
+    """PRT0 counts of one picture: the timer runs at 900 kHz (18 MHz / 20).
+    U12 halves the AppleColor clock; the sequencer can halve it again."""
+    divider = (2 if mode["rgb"] else 1) * (2 if mode["divide"] else 1)
     return round(900000 * mode["total"] * mode["htotal"] * divider / PIXEL_CLOCKS[mode["clock"]])
 
 
@@ -40,8 +42,8 @@ def config_include(scene, camera_start):
     source_base = 0x10000 - 2 * window
     assert window != 0x4000
     vga = mode_data("vga-224x256-roomy", "unchained")
-    rgb = mode_data("rgb-224x256-276", "unchained")
-    ticks, rgb_ticks = raster_ticks(vga), raster_ticks(rgb, 2)
+    rgb = mode_data("rgb-224x256-277", "unchained")
+    ticks, rgb_ticks = raster_ticks(vga), raster_ticks(rgb)
     values = {
         "FOREGROUND_INITIAL": scene.foreground_initial,
         "INITIAL_DISPLAY_START": ((-camera_start) & 255) * GROUPS + 0x400,
