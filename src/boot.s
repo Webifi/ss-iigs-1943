@@ -1,6 +1,7 @@
 ; SYSTEM file entry: bootloader/boot0.s loads this file to SYSTEM_LOAD and
-; starts it with X = the boot unit. Relocate before loading the native game's
-; low RAM.
+; starts it at boot0_entry with X = the boot unit and A/Y = its block driver.
+; ProDOS 8 starts it at boot: its global page gives the unit and the driver.
+; Relocate before loading the native game's low RAM.
 .setcpu "65816"
 .include "w65c816.inc"
 .include "iigs.inc"
@@ -18,12 +19,37 @@
 .assert __SYSTEM_START__ = SYSTEM_LOAD && __SYSTEM_SIZE__ = SYSTEM_BOOT_SIZE, error, "boot.cfg SYSTEM"
 .assert __LOADER_START__ = BOOT_LOADER && __LOADER_SIZE__ = BOOT_LOADER_SIZE, error, "boot.cfg LOADER"
 .assert __LOADERZP_START__ = LOADER_ZERO_PAGE && __LOADERZP_SIZE__ = LOADER_ZERO_PAGE_SIZE, error, "boot.cfg LOADERZP"
+; ProDOS 8's global page (ProDOS 8 Technical Reference): DEVNUM, the unit
+; of the last access, which is the drive of this file; DEVADR, a block
+; driver for each unit at (unit >> 3) & DEVADR_INDEX.
+P8_DEVNUM = $BF30
+P8_DEVADR = $BF10
+DEVADR_INDEX = $1E
 .segment "BOOT"
-boot:
 .setcpu "6502"
+boot:
+  jmp from_prodos
+boot0_entry:
+  stx entry_unit
+  sta entry_driver
+  sty entry_driver+1
+  jmp check_iigs
+.assert boot0_entry - boot = 3, error, "bootloader/boot0.s ENTRY"
+from_prodos:
+  lda P8_DEVNUM
+  sta entry_unit
+  lsr
+  lsr
+  lsr
+  and #DEVADR_INDEX
+  tax
+  lda P8_DEVADR,x
+  sta entry_driver
+  lda P8_DEVADR+1,x
+  sta entry_driver+1
+check_iigs:
   ; Apple IIgs Firmware Reference, IDROUTINE: call with carry set; only a
   ; IIgs clears it. Keep this entire rejection path 6502-safe.
-  stx z:PR_UNIT              ; the boot unit, for pr_init
   cld
   sec
   jsr IDROUTINE
@@ -66,6 +92,8 @@ boot:
   jmp @hold
 boot_title: .byte "1943"
 not_iigs_message: .asciiz "1943 REQUIRES AN APPLE IIGS"
+entry_unit: .byte 0          ; the boot unit, for pr_init
+entry_driver: .word 0        ; and its block driver
 .setcpu "65816"
 is_iigs:
   clc
@@ -132,13 +160,23 @@ loader:
   xce
 .a8
 .i8
-  lda z:PR_UNIT
+  lda entry_unit
+  ldx entry_driver
+  ldy entry_driver+1
   jsr pr_init
   jsr boot_screen
   jsr check_memory
   jcs no_memory
   jsr detect_card
   jcs no_card
+  ; The save calls the block driver from the game, which covers the RAM:
+  ; only a driver in the slot ROMs serves it. Reject any other, such as a
+  ; ProDOS 8 RAM driver, before the first read.
+  lda pr_driver+1
+  cmp #>SLOT1_ROM
+  jcc unsupported_driver
+  cmp #>SLOT_ROMS_END
+  jcs unsupported_driver
   lda #<path
   ldy #>path
   jsr pr_open
@@ -170,18 +208,6 @@ loader:
   sta boot_driver
   lda pr_driver+1
   sta boot_driver+1
-  ; Reject a driver outside the slot ROMs before replacing the text firmware.
-  lda #0
-  sta f:INPUT_SAVE_SP_UNIT
-  jsr locate_smartport
-  lda f:INPUT_SAVE_SP_UNIT
-  bne :+
-  lda boot_driver+1
-  cmp #>SLOT1_ROM
-  jcc unsupported_driver
-  cmp #>SLOT_ROMS_END
-  jcs unsupported_driver
-:
   ; Disk use ends when all resident segments have been loaded.
   ldx #0
 @headers:
@@ -1465,13 +1491,9 @@ text_emulation:
   rts
 
 unsupported_driver:
-  ; DATA's first read may already have frozen the mirrored loading screen.
-  ; Re-enable text emulation so the error is visible on the card display.
-  lda #SS_EMULATION
-  jsr text_emulation
   ldx #<unsupported_driver_message
   ldy #>unsupported_driver_message
-  jmp requirement_error
+  bra requirement_error
 no_memory:
   ldx #<no_memory_message
   ldy #>no_memory_message

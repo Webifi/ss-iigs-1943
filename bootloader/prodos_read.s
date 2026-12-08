@@ -1,6 +1,7 @@
-; File reader for a program that boot0.s started: open a file of the volume
-; directory and read it as a byte stream through the block driver of the
-; boot slot. Seedling, sapling and tree files; no sparse files, no writes.
+; File reader for a program that boot0.s or ProDOS 8 started: open a file
+; of the volume directory and read it as a byte stream through the block
+; driver of the boot unit. Seedling, sapling and tree files; no sparse
+; files, no writes.
 ;
 ; .include it in 6502 or 8-bit 65816 code. Call it in emulation mode with
 ; D = 0. The program defines:
@@ -10,8 +11,8 @@
 ; The block driver uses $42-$47 and may change other zero page; the reader
 ; keeps nothing in zero page across a driver call.
 ;
-; pr_init   in: A = the boot unit (X at the start of the program). Sets
-;           pr_unit and pr_driver, the block driver of the slot.
+; pr_init   in: A = the boot unit, X/Y = its block driver. Sets pr_unit
+;           and pr_driver.
 ; pr_open   in: A/Y = the name, a length byte and the name (upper case).
 ;           Carry set: not in the volume directory or a disk error. Sets
 ;           pr_storage, pr_key and pr_eof; the mark is 0.
@@ -26,8 +27,6 @@ PR_BUF  = $44
 PR_BLK  = $46
 PR_SRC  = PR_ZP
 PR_DST  = PR_ZP + 2
-PR_SLOT_ROM = $C0               ; + the slot: the page of the slot ROM
-PR_DRIVER_OFFSET = $FF          ; $CnFF: the offset of the block driver
 PR_READ_BLOCK = 1               ; the block driver command
 PR_BLOCK_SIZE = 512
 PR_DIR_BLOCK = 2                ; the volume directory starts at this block
@@ -44,19 +43,8 @@ PR_EOF = 21                     ; an entry: the file size (3 bytes)
 
 pr_init:
         sta     pr_unit
-        lsr     a
-        lsr     a
-        lsr     a
-        lsr     a
-        and     #7              ; the slot
-        ora     #PR_SLOT_ROM
-        sta     pr_driver+1
-        sta     PR_SRC+1
-        lda     #PR_DRIVER_OFFSET
-        sta     PR_SRC
-        ldy     #0
-        lda     (PR_SRC),y
-        sta     pr_driver
+        stx     pr_driver
+        sty     pr_driver+1
         rts
 
 pr_open:
@@ -351,7 +339,7 @@ pr_disk:
 pr_call:
         jmp     (pr_driver)
 
-pr_driver:  .word 0             ; the block driver of the boot slot
+pr_driver:  .word 0             ; the block driver of the boot unit
 pr_unit:    .byte 0             ; the boot unit
 pr_storage: .byte 0             ; the open file: PR_SEEDLING, PR_SAPLING or PR_TREE
 pr_key:     .word 0             ; its key block

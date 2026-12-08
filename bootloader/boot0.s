@@ -8,8 +8,9 @@
 ;
 ; The file is a seedling or a sapling in the volume directory, at most
 ; $9E00 bytes. The name goes in bytes 4-19 (prodos_volume.py). The file
-; starts at $2000 in emulation mode with X = the ProDOS unit number of the
-; boot drive. The block uses $0A00-$0DFF and $42-$49.
+; starts at ENTRY in emulation mode with X = the ProDOS unit number of the
+; boot drive and A/Y = its block driver. The block uses $0A00-$0DFF and
+; $42-$49.
 ;
 ; 6502 code: on any Apple II the file starts and can show its own message.
 
@@ -23,7 +24,10 @@ PTR     = $48                   ; the directory entry
 DIR     = $0A00                 ; a directory block
 INDEX   = $0C00                 ; the index block of the file
 LOAD    = $2000
+ENTRY   = LOAD + 3              ; ProDOS 8 starts the file at LOAD (src/boot.s)
 TEXT    = $0400                 ; the text page
+UNIT_DEVICE = $F0               ; a ProDOS unit: the drive (bit 7) and the slot (bits 4-6)
+UNIT_SLOT = $70
 SLOT_ROM = $C0                  ; + the slot: the page of the slot ROM
 DRIVER_OFFSET = $FF             ; $CnFF: the offset of the block driver
 READ_BLOCK = 1                  ; the block driver command
@@ -43,8 +47,11 @@ KEY_POINTER = 17                ; an entry: the key block (2 bytes)
         jmp     boot
 name:   .res    16
 
-boot:   stx     UNIT
-        txa
+; A block driver may change $42-$47: the boot unit stays in unit.
+boot:   txa
+        and     #UNIT_DEVICE
+        sta     unit
+        and     #UNIT_SLOT
         lsr     a
         lsr     a
         lsr     a
@@ -123,8 +130,10 @@ next:   ldy     index
         jsr     read
         jmp     next
 last:   jsr     read
-run:    ldx     UNIT
-        jmp     LOAD
+run:    ldx     unit
+        lda     driver
+        ldy     driver+1
+        jmp     ENTRY
 
 ; Read block X:A to page Y.
 read:   sta     BLK
@@ -134,6 +143,8 @@ read:   sta     BLK
         sta     BUF
         lda     #READ_BLOCK
         sta     CMD
+        lda     unit
+        sta     UNIT
         jsr     call
         bcs     fail
         rts
@@ -149,6 +160,7 @@ hang:   jmp     hang
 
 message: .byte  "BOOT ERROR"
 message_end:
+unit:   .byte   0
 index:  .byte   0
 page:   .byte   0
 driver: .word   0
